@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Analytics Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    header {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-bottom: 1px solid #334155;
+      padding: 1.5rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    header h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    header h1 span { color: #38bdf8; }
+    .upload-zone {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .upload-zone label {
+      cursor: pointer;
+      background: #38bdf8;
+      color: #0f172a;
+      padding: 0.5rem 1.25rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: background 0.2s;
+    }
+    .upload-zone label:hover { background: #7dd3fc; }
+    .upload-zone input { display: none; }
+    .upload-zone .file-name {
+      font-size: 0.8rem;
+      color: #94a3b8;
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      padding: 1.5rem 2rem;
+    }
+    .kpi-card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.25rem;
+      text-align: center;
+    }
+    .kpi-card .value {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+    .kpi-card .label {
+      font-size: 0.8rem;
+      color: #94a3b8;
+      margin-top: 0.25rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .kpi-card.active .value { color: #34d399; }
+    .kpi-card.trial .value { color: #fbbf24; }
+    .kpi-card.churned .value { color: #f87171; }
+    .charts {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      padding: 0 2rem 2rem;
+    }
+    @media (max-width: 900px) {
+      .charts { grid-template-columns: 1fr; }
+    }
+    .chart-card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    .chart-card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      color: #cbd5e1;
+    }
+    .chart-card canvas { width: 100% !important; }
+    .chart-card.wide {
+      grid-column: 1 / -1;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 4rem 2rem;
+      color: #64748b;
+    }
+    .empty-state p { font-size: 1.1rem; margin-bottom: 0.5rem; }
+    .empty-state small { font-size: 0.85rem; }
+    .table-card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin: 0 2rem 2rem;
+      overflow-x: auto;
+    }
+    .table-card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      color: #cbd5e1;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.6rem 1rem;
+      border-bottom: 1px solid #334155;
+    }
+    th { color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.05em; }
+    td { color: #e2e8f0; }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .badge.active { background: #065f46; color: #34d399; }
+    .badge.trial { background: #78350f; color: #fbbf24; }
+    .badge.churned { background: #7f1d1d; color: #f87171; }
+    #dashboard { display: none; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1><span>&#9632;</span> User Analytics</h1>
+  <div class="upload-zone">
+    <label for="csv-input">Charger un CSV</label>
+    <input type="file" id="csv-input" accept=".csv">
+    <span class="file-name" id="file-name">ou utiliser le fichier exemple</span>
+  </div>
+</header>
+
+<div id="empty-state" class="empty-state">
+  <p>Chargez un fichier CSV pour commencer l'analyse</p>
+  <small>Colonnes attendues : <strong>user_id, email, created_at, subscription_status</strong></small>
+  <br><br>
+  <button id="load-demo" style="cursor:pointer;background:#38bdf8;color:#0f172a;border:none;padding:0.6rem 1.5rem;border-radius:8px;font-weight:600;font-size:0.9rem;">
+    Charger les donnees exemple
+  </button>
+</div>
+
+<div id="dashboard">
+  <div class="kpi-row">
+    <div class="kpi-card"><div class="value" id="kpi-total">0</div><div class="label">Total Users</div></div>
+    <div class="kpi-card active"><div class="value" id="kpi-active">0</div><div class="label">Active</div></div>
+    <div class="kpi-card trial"><div class="value" id="kpi-trial">0</div><div class="label">Trial</div></div>
+    <div class="kpi-card churned"><div class="value" id="kpi-churned">0</div><div class="label">Churned</div></div>
+    <div class="kpi-card"><div class="value" id="kpi-new3m">0</div><div class="label">Nouveaux (3 mois)</div></div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-card">
+      <h2>Nouveaux users par mois</h2>
+      <canvas id="chart-monthly"></canvas>
+    </div>
+    <div class="chart-card">
+      <h2>Repartition subscription_status</h2>
+      <canvas id="chart-status"></canvas>
+    </div>
+    <div class="chart-card wide">
+      <h2>Nouveaux users par semaine (3 derniers mois)</h2>
+      <canvas id="chart-weekly"></canvas>
+    </div>
+  </div>
+
+  <div class="table-card">
+    <h2>Derniers utilisateurs inscrits</h2>
+    <table>
+      <thead><tr><th>User ID</th><th>Email</th><th>Date d'inscription</th><th>Status</th></tr></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const chartInstances = {};
+
+function destroyCharts() {
+  Object.values(chartInstances).forEach(c => c.destroy());
+  Object.keys(chartInstances).forEach(k => delete chartInstances[k]);
+}
+
+function processData(rows) {
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  destroyCharts();
+
+  const now = new Date('2026-03-03');
+  const threeMonthsAgo = new Date(now);
+  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+
+  // Parse rows
+  const users = rows
+    .filter(r => r.user_id && r.created_at)
+    .map(r => ({
+      id: r.user_id,
+      email: r.email || '',
+      date: new Date(r.created_at),
+      status: (r.subscription_status || '').trim().toLowerCase()
+    }))
+    .sort((a, b) => a.date - b.date);
+
+  // KPIs
+  const statusCount = { active: 0, trial: 0, churned: 0 };
+  users.forEach(u => { if (statusCount[u.status] !== undefined) statusCount[u.status]++; });
+  const newLast3 = users.filter(u => u.date >= threeMonthsAgo);
+
+  document.getElementById('kpi-total').textContent = users.length;
+  document.getElementById('kpi-active').textContent = statusCount.active;
+  document.getElementById('kpi-trial').textContent = statusCount.trial;
+  document.getElementById('kpi-churned').textContent = statusCount.churned;
+  document.getElementById('kpi-new3m').textContent = newLast3.length;
+
+  // Monthly chart
+  const monthlyMap = {};
+  users.forEach(u => {
+    const key = u.date.toISOString().slice(0, 7);
+    monthlyMap[key] = (monthlyMap[key] || 0) + 1;
+  });
+  const monthKeys = Object.keys(monthlyMap).sort();
+  chartInstances.monthly = new Chart(document.getElementById('chart-monthly'), {
+    type: 'bar',
+    data: {
+      labels: monthKeys.map(k => {
+        const [y, m] = k.split('-');
+        return new Date(y, m - 1).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' });
+      }),
+      datasets: [{
+        label: 'Nouveaux users',
+        data: monthKeys.map(k => monthlyMap[k]),
+        backgroundColor: '#38bdf8',
+        borderRadius: 6,
+        maxBarThickness: 50
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { color: '#94a3b8', stepSize: 1 }, grid: { color: '#1e293b' } },
+        x: { ticks: { color: '#94a3b8' }, grid: { display: false } }
+      }
+    }
+  });
+
+  // Status donut
+  chartInstances.status = new Chart(document.getElementById('chart-status'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Active', 'Trial', 'Churned'],
+      datasets: [{
+        data: [statusCount.active, statusCount.trial, statusCount.churned],
+        backgroundColor: ['#34d399', '#fbbf24', '#f87171'],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      cutout: '65%',
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#94a3b8', padding: 16, font: { size: 13 } } }
+      }
+    }
+  });
+
+  // Weekly chart (last 3 months)
+  const weeklyMap = {};
+  newLast3.forEach(u => {
+    const d = new Date(u.date);
+    const day = d.getDay();
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(d.setDate(diff));
+    const key = monday.toISOString().slice(0, 10);
+    weeklyMap[key] = (weeklyMap[key] || 0) + 1;
+  });
+  const weekKeys = Object.keys(weeklyMap).sort();
+  chartInstances.weekly = new Chart(document.getElementById('chart-weekly'), {
+    type: 'line',
+    data: {
+      labels: weekKeys.map(k => {
+        const d = new Date(k);
+        return 'Sem. ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+      }),
+      datasets: [{
+        label: 'Nouveaux users',
+        data: weekKeys.map(k => weeklyMap[k]),
+        borderColor: '#38bdf8',
+        backgroundColor: 'rgba(56,189,248,0.1)',
+        fill: true,
+        tension: 0.3,
+        pointBackgroundColor: '#38bdf8',
+        pointRadius: 5
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { color: '#94a3b8', stepSize: 1 }, grid: { color: '#1e293b' } },
+        x: { ticks: { color: '#94a3b8' }, grid: { display: false } }
+      }
+    }
+  });
+
+  // Table (last 10)
+  const tbody = document.getElementById('table-body');
+  tbody.innerHTML = '';
+  users.slice(-10).reverse().forEach(u => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${u.id}</td>
+      <td>${u.email}</td>
+      <td>${u.date.toLocaleDateString('fr-FR')}</td>
+      <td><span class="badge ${u.status}">${u.status}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// File input
+document.getElementById('csv-input').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('file-name').textContent = file.name;
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    complete: function(results) { processData(results.data); }
+  });
+});
+
+// Demo button
+document.getElementById('load-demo').addEventListener('click', function() {
+  document.getElementById('file-name').textContent = 'data/users.csv';
+  fetch('data/users.csv')
+    .then(r => r.text())
+    .then(text => {
+      const results = Papa.parse(text, { header: true, skipEmptyLines: true });
+      processData(results.data);
+    });
+});
+</script>
+
+</body>
+</html>
